@@ -1,0 +1,52 @@
+# Checks, then publishes @fokus-app/mcp to npm when a release is created (or by hand, for a version
+# that is not on npm yet).
+#
+# Publishing uses npm trusted publishing (OIDC): npm trusts this repository's workflow file, so no
+# npm token is stored anywhere and the account's security-key 2FA stays in force. It needs npm
+# 11.5.1+ (Node 22.14+) and `id-token: write`, and the package's trusted publisher on npmjs.com:
+# GitHub Actions · getfokus-app / mcp-server · npm-publish.yml.
+# https://docs.npmjs.com/trusted-publishers/
+
+name: Publish to npm
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run types:check
+      - run: npm test
+      - run: npm run build
+
+  publish-npm:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+      - run: npm install -g npm@^11.5.1
+      - run: npm ci
+      - name: Publish unless this version is already on npm
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm — nothing to publish."
+          else
+            npm publish --access public
+          fi
