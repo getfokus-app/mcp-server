@@ -90,7 +90,7 @@ export function describeError(error: unknown): string {
       case 401:
         return 'Authentication failed. Run: npx -y @fokus-app/mcp login';
       case 403:
-        return `Permission denied: ${error.message}. The resource may belong to a different workspace — check list_workspaces / set_active_workspace.`;
+        return describeForbidden(error);
       case 404:
         return `Not found: ${error.message}. Check that the id is correct.`;
       case 429:
@@ -101,6 +101,26 @@ export function describeError(error: unknown): string {
   }
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+const WORKSPACE_HINT = 'check list_workspaces / set_active_workspace';
+
+/**
+ * A 403 says why when the API does, and blames the workspace only when the API points there:
+ * a 403 without a reason (2026-12-18: the hosted server's own calls refused by an origin check)
+ * was reported as a workspace problem and sent everyone looking in the wrong place.
+ */
+function describeForbidden(error: ApiError): string {
+  const body = (error.body ?? {}) as { message?: unknown; code?: unknown };
+  const reason = typeof body.message === 'string' ? body.message : undefined;
+  if (body.code === 'NOT_WORKSPACE_MEMBER') {
+    return `Permission denied: ${reason ?? 'You are not a member of this workspace'}. Check list_workspaces / set_active_workspace.`;
+  }
+  if (reason === 'Forbidden resource') {
+    return `Permission denied: ${reason}. The item may belong to another workspace — ${WORKSPACE_HINT}.`;
+  }
+  if (reason) return `Permission denied: ${reason.replace(/\.$/, '')}.`;
+  return 'The Fokus API refused the request (HTTP 403) without saying why. This is not about your workspace or the item; try again in a few minutes, and if it keeps happening the problem is on the Fokus side.';
 }
 
 export function errorResult(error: unknown): CallToolResult {
